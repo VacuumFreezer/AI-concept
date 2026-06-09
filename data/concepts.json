@@ -1,0 +1,864 @@
+[
+  {
+    "id": "transformer-001",
+    "name_zh": "Transformer 架构",
+    "name_en": "Transformer Architecture",
+    "category": "llm-fundamentals",
+    "difficulty": 2,
+    "one_liner": "抛弃循环，用注意力机制并行处理序列的神经网络架构",
+    "explanation": "Imagine a classroom where every student can directly talk to every other student at the same time, instead of passing notes one by one down a row. That is what Transformer does compared to older RNN models.\n\nThe Transformer processes all words in a sentence simultaneously using a mechanism called 'attention', which lets each word look at every other word to understand context. It consists of two main parts: an Encoder (reads the input) and a Decoder (generates the output). Each part is made of stacked identical layers, where each layer contains a self-attention sub-layer followed by a feed-forward network, with residual connections and layer normalization around each.\n\nKey insight: by removing all recurrence and relying entirely on attention, the model can be trained in parallel across all positions, making it dramatically faster on modern GPU hardware.",
+    "motivation": "Before Transformers, sequence models like RNNs and LSTMs processed tokens one at a time, left to right. This sequential nature created two major problems:\n\n1. Training bottleneck: You could not parallelize across time steps, so training on large datasets was painfully slow.\n2. Long-range forgetting: Even with gating mechanisms (LSTM, GRU), information from early tokens would degrade over hundreds of steps, making it hard to model long documents.\n\nConvolutional approaches (e.g., ByteNet, ConvS2S) offered parallelism but required many stacked layers to capture long-range dependencies — O(log n) or O(n) layers for distance n. Researchers at Google wanted an architecture where any two positions could interact in O(1) layers with full parallelism. The self-attention mechanism achieved exactly this, and the Transformer was born.",
+    "math_explanation": "A Transformer layer consists of Multi-Head Attention followed by a position-wise Feed-Forward Network (FFN), each wrapped with residual connections and layer normalization.\n\n=== Scaled Dot-Product Attention ===\n\nGiven input matrices $Q$ (queries), $K$ (keys), $V$ (values):\n\n$$\\text{Attention}(Q, K, V) = \\text{softmax}\\!\\left(\\frac{QK^\\top}{\\sqrt{d_k}}\\right)V$$\n\nwhere $d_k$ is the dimension of the key vectors. The $\\sqrt{d_k}$ scaling prevents the dot products from growing too large (which would push softmax into regions with tiny gradients).\n\n=== Multi-Head Attention ===\n\nInstead of one attention function, we run $h$ parallel heads:\n\n$$\\text{head}_i = \\text{Attention}(X W_i^Q,\\; X W_i^K,\\; X W_i^V)$$\n\n$$\\text{MultiHead}(X) = \\text{Concat}(\\text{head}_1, \\ldots, \\text{head}_h)\\, W^O$$\n\nwhere $W_i^Q \\in \\mathbb{R}^{d_{\\text{model}} \\times d_k}$, $W_i^K \\in \\mathbb{R}^{d_{\\text{model}} \\times d_k}$, $W_i^V \\in \\mathbb{R}^{d_{\\text{model}} \\times d_v}$, $W^O \\in \\mathbb{R}^{hd_v \\times d_{\\text{model}}}$.\n\nTypically $d_k = d_v = d_{\\text{model}} / h$ (e.g., $d_{\\text{model}}=512$, $h=8$, so $d_k=64$).\n\n=== Feed-Forward Network ===\n\n$$\\text{FFN}(x) = \\max(0,\\, x W_1 + b_1)\\, W_2 + b_2$$\n\nA two-layer MLP with ReLU activation, applied identically to each position.\n\n=== Residual + LayerNorm ===\n\nEach sub-layer output:\n\n$$\\text{LayerNorm}(x + \\text{SubLayer}(x))$$\n\n=== Positional Encoding ===\n\nSince attention is permutation-invariant, we add position information:\n\n$$PE_{(pos,\\, 2i)} = \\sin\\!\\left(\\frac{pos}{10000^{2i/d_{\\text{model}}}}\\right)$$\n\n$$PE_{(pos,\\, 2i+1)} = \\cos\\!\\left(\\frac{pos}{10000^{2i/d_{\\text{model}}}}\\right)$$\n\nThis allows the model to attend to relative positions because $PE_{(pos+k)}$ can be represented as a linear function of $PE_{(pos)}$.",
+    "figures": [
+      {
+        "type": "image",
+        "title": "The Transformer — Encoder-Decoder Architecture",
+        "caption": "Stacked encoder layers (left) compress the input into representations; stacked decoder layers (right) generate the output sequence. (Jay Alammar, The Illustrated Transformer)",
+        "imageKey": "transformer_architecture",
+        "aspectRatio": 1.54
+      },
+      {
+        "type": "flow",
+        "title": "Transformer Encoder Layer",
+        "caption": "Each encoder layer: self-attention → add & norm → FFN → add & norm. The decoder adds a cross-attention sub-layer between self-attention and FFN. (Vaswani et al., 2017)",
+        "steps": [
+          {
+            "label": "Input Embedding + Positional Encoding"
+          },
+          {
+            "label": "Multi-Head Self-Attention"
+          },
+          {
+            "label": "Add & Layer Normalization"
+          },
+          {
+            "label": "Feed-Forward Network (2-layer MLP)"
+          },
+          {
+            "label": "Add & Layer Normalization"
+          },
+          {
+            "label": "Output → next layer or final output"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "title": "Transformer vs. RNN vs. CNN: Complexity per Layer",
+        "caption": "n = sequence length, d = representation dimension, k = kernel size. Transformer wins on maximum path length. (Table 1, Vaswani et al., 2017)",
+        "headers": [
+          "Model",
+          "Complexity/Layer",
+          "Sequential Ops",
+          "Max Path Length"
+        ],
+        "rows": [
+          [
+            "Self-Attention",
+            "O(n² · d)",
+            "O(1)",
+            "O(1)"
+          ],
+          [
+            "RNN",
+            "O(n · d²)",
+            "O(n)",
+            "O(n)"
+          ],
+          [
+            "CNN",
+            "O(k · n · d²)",
+            "O(1)",
+            "O(log_k(n))"
+          ]
+        ]
+      }
+    ],
+    "example": "GPT-4, Claude, and LLaMA are all built on the Transformer architecture. When you type a question into ChatGPT, the model uses stacked Transformer decoder layers to understand your input and generate a response token by token. The original 2017 paper demonstrated the architecture on machine translation (English→German, English→French), achieving state-of-the-art BLEU scores while training significantly faster than any prior model.",
+    "value": "Enabled training on massive datasets by removing the sequential bottleneck of RNNs. Without Transformers, we would not have any of today's large language models — the architecture is the foundation of the entire modern AI wave. The parallelism also means we can efficiently scale to billions of parameters using modern GPU clusters.",
+    "limitations": "Compute cost scales quadratically with sequence length (O(n²) for attention). Cannot natively handle infinitely long contexts — this has motivated research into efficient attention variants (Linformer, Flash Attention, ring attention). The architecture itself does not 'understand' — it learns statistical patterns from data. Also, the standard positional encoding has limited extrapolation to lengths beyond training.",
+    "interview_questions": [
+      "What problem does the Transformer solve that RNNs could not?",
+      "Why does self-attention have O(n²) complexity, and what are some approaches to reduce it?",
+      "Explain the purpose of the scaling factor 1/√d_k in the attention formula.",
+      "What is the role of positional encoding, and what happens if you remove it?"
+    ],
+    "sources": [
+      {
+        "title": "Vaswani et al. 2017 — Attention Is All You Need",
+        "url": "https://arxiv.org/abs/1706.03762"
+      },
+      {
+        "title": "The Illustrated Transformer — Jay Alammar",
+        "url": "https://jalammar.github.io/illustrated-transformer/"
+      },
+      {
+        "title": "Harvard NLP — The Annotated Transformer",
+        "url": "https://nlp.seas.harvard.edu/annotated-transformer/"
+      }
+    ],
+    "day_order": 1
+  },
+  {
+    "id": "attention-001",
+    "name_zh": "自注意力机制",
+    "name_en": "Self-Attention Mechanism",
+    "category": "llm-fundamentals",
+    "difficulty": 2,
+    "one_liner": "让每个词「看见」句中所有其他词来理解上下文",
+    "explanation": "Think of reading a sentence like 'The cat sat on the mat because it was tired.' To understand what 'it' refers to, you look back at 'cat'. Self-attention does this computationally.\n\nFor every word (token), the model creates three vectors by multiplying the word's embedding with learned weight matrices:\n- Query (Q): 'What am I looking for?'\n- Key (K): 'What do I contain?'\n- Value (V): 'What information do I provide?'\n\nThe attention score between two words is the dot product of one word's Query with another's Key. After scaling and softmax, these scores become weights that determine how much each word's Value contributes to the output representation. The result is a new context-aware embedding for each position.",
+    "motivation": "Traditional sequence models process tokens sequentially, which means a token at position 100 can only 'see' token at position 1 after information has passed through 99 intermediate steps. At each step, information can be lost or distorted.\n\nThe question was: can we design a mechanism where every token directly interacts with every other token in a single computational step? The answer was the self-attention mechanism. By computing pairwise relevance scores between all positions, each token can directly gather information from any other token, regardless of distance. This solves the long-range dependency problem that plagued RNNs.\n\nMulti-head attention was added because a single attention function can only capture one type of relationship. Multiple heads allow the model to jointly attend to information from different representation subspaces (e.g., one head for syntactic relationships, another for semantic ones).",
+    "math_explanation": "=== Single-Head Self-Attention (step by step) ===\n\nInput: $X \\in \\mathbb{R}^{n \\times d_{\\text{model}}}$, a sequence of $n$ token embeddings.\n\nStep 1 — Project to Q, K, V:\n\n$$Q = X W^Q \\quad (W^Q \\in \\mathbb{R}^{d_{\\text{model}} \\times d_k})$$\n$$K = X W^K \\quad (W^K \\in \\mathbb{R}^{d_{\\text{model}} \\times d_k})$$\n$$V = X W^V \\quad (W^V \\in \\mathbb{R}^{d_{\\text{model}} \\times d_v})$$\n\nStep 2 — Compute raw attention scores:\n\n$$S = Q K^\\top \\in \\mathbb{R}^{n \\times n}$$\n\n$S_{ij} = q_i \\cdot k_j$ (dot product of row $i$ of $Q$ with row $j$ of $K$).\n\nStep 3 — Scale:\n\n$$S_{\\text{scaled}} = \\frac{S}{\\sqrt{d_k}}$$\n\nWhy scale? If $d_k$ is large, the dot products grow large in magnitude, pushing softmax into regions with extremely small gradients. Assuming $q$ and $k$ have zero mean and unit variance, their dot product has variance $d_k$, so dividing by $\\sqrt{d_k}$ normalizes it back to unit variance.\n\nStep 4 — Softmax (row-wise):\n\n$$A_{ij} = \\frac{\\exp(S_{\\text{scaled},\\,ij})}{\\sum_m \\exp(S_{\\text{scaled},\\,im})}$$\n\n$A \\in \\mathbb{R}^{n \\times n}$ is the attention weight matrix. Row $i$ sums to 1.\n\nStep 5 — Weighted sum of values:\n\n$$\\text{Output} = A V \\in \\mathbb{R}^{n \\times d_v}$$\n\n$$\\text{output}_i = \\sum_j A_{ij} \\cdot v_j$$\n\n=== Multi-Head Attention ===\n\nRun $h$ independent attention heads with smaller dimensions: $d_k = d_v = d_{\\text{model}} / h$.\n\n$$\\text{head}_i = \\text{Attention}(X W_i^Q,\\; X W_i^K,\\; X W_i^V)$$\n\n$$\\text{MultiHead}(X) = \\text{Concat}(\\text{head}_1, \\ldots, \\text{head}_h)\\, W^O$$\n\nTotal parameters: $h \\times (d_{\\text{model}} \\times d_k + d_{\\text{model}} \\times d_k + d_{\\text{model}} \\times d_v) + hd_v \\times d_{\\text{model}} = 4 d_{\\text{model}}^2$ (same as a single large head).\n\n=== Causal (Masked) Self-Attention ===\n\nIn decoder / autoregressive models, position $i$ must not attend to positions $j > i$ (future tokens). Before softmax, set $S_{ij} = -\\infty$ for $j > i$. This makes $A_{ij} = 0$ for future positions.",
+    "figures": [
+      {
+        "type": "image",
+        "title": "Self-Attention in Matrix Form",
+        "caption": "The attention computation expressed as matrix operations: multiply Q and K transpose, scale, softmax, then multiply by V. (Jay Alammar, The Illustrated Transformer)",
+        "imageKey": "attention_matrix",
+        "aspectRatio": 2.56
+      },
+      {
+        "type": "image",
+        "title": "Multi-Head Attention Overview",
+        "caption": "Multiple attention heads produce separate Z matrices which are concatenated and multiplied by W_O to produce the final output. (Jay Alammar, The Illustrated Transformer)",
+        "imageKey": "attention_multihead",
+        "aspectRatio": 1.79
+      },
+      {
+        "type": "flow",
+        "title": "Scaled Dot-Product Attention",
+        "caption": "The core computation: project → dot product → scale → mask (optional) → softmax → weighted sum. (Figure 2, Vaswani et al., 2017)",
+        "steps": [
+          {
+            "label": "Input X → project to Q, K, V"
+          },
+          {
+            "label": "Score: S = Q · Kᵀ"
+          },
+          {
+            "label": "Scale: S / √d_k"
+          },
+          {
+            "label": "Mask (optional, for causal attention)"
+          },
+          {
+            "label": "Softmax → attention weights A"
+          },
+          {
+            "label": "Output = A · V"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "title": "Multi-Head Attention: Example Dimensions",
+        "caption": "With d_model=512 and h=8 heads, each head operates on 64-dimensional subspaces.",
+        "headers": [
+          "Parameter",
+          "Shape",
+          "Example (d=512, h=8)"
+        ],
+        "rows": [
+          [
+            "W_i^Q, W_i^K",
+            "d_model × d_k",
+            "512 × 64"
+          ],
+          [
+            "W_i^V",
+            "d_model × d_v",
+            "512 × 64"
+          ],
+          [
+            "Each head output",
+            "n × d_v",
+            "n × 64"
+          ],
+          [
+            "Concatenated",
+            "n × (h · d_v)",
+            "n × 512"
+          ],
+          [
+            "W^O",
+            "(h · d_v) × d_model",
+            "512 × 512"
+          ]
+        ]
+      }
+    ],
+    "example": "In Google Translate, self-attention helps the model understand that in 'The bank of the river', 'bank' means riverside — not a financial institution — by attending to the word 'river' which has a high attention score with 'bank'. In practice, different attention heads specialize: one head might capture syntactic dependencies (subject-verb), while another captures coreference (pronoun-antecedent).",
+    "value": "Captures long-range dependencies that RNNs lose over distance. A word at position 1 can directly attend to a word at position 1000 in a single computation step. This enables rich contextual understanding and is the core mechanism that powers all modern LLMs.",
+    "limitations": "Attention weights do not always correspond to human-interpretable reasoning. The mechanism can be 'distracted' by irrelevant tokens. Memory usage grows as O(n²) with sequence length (storing the full n×n attention matrix). This has motivated research into sparse attention (Longformer), linear attention (Performer), and memory-efficient implementations (Flash Attention).",
+    "interview_questions": [
+      "Explain the Query, Key, Value framework in self-attention. Why three separate projections?",
+      "What is multi-head attention and why is it better than a single attention head with the same total dimension?",
+      "Derive the computational complexity of self-attention and explain the memory bottleneck.",
+      "What is the purpose of the causal mask in decoder self-attention?"
+    ],
+    "sources": [
+      {
+        "title": "Vaswani et al. 2017 — Attention Is All You Need",
+        "url": "https://arxiv.org/abs/1706.03762"
+      },
+      {
+        "title": "The Illustrated Transformer — Jay Alammar",
+        "url": "https://jalammar.github.io/illustrated-transformer/"
+      },
+      {
+        "title": "Lilian Weng — Attention? Attention!",
+        "url": "https://lilianweng.github.io/posts/2018-06-24-attention/"
+      }
+    ],
+    "day_order": 2
+  },
+  {
+    "id": "tokenization-001",
+    "name_zh": "分词 (BPE)",
+    "name_en": "Tokenization (Byte-Pair Encoding)",
+    "category": "llm-fundamentals",
+    "difficulty": 1,
+    "one_liner": "把文本切成模型能消化的小块——子词单元",
+    "explanation": "A language model cannot read raw text the way humans do. Tokenization is the process of splitting text into smaller units called tokens — the atomic units the model sees.\n\nBPE (Byte-Pair Encoding) is the most widely used tokenization algorithm. It works bottom-up:\n1. Start with a vocabulary of all individual characters (or bytes).\n2. Count all adjacent pairs in the training corpus.\n3. Merge the most frequent pair into a new token.\n4. Repeat until reaching the desired vocabulary size.\n\nThe result: common words like 'the' become single tokens, while rare words like 'tokenization' might be split into 'token' + 'ization'. This balances vocabulary size with the ability to represent any text, including unseen words.",
+    "motivation": "Early NLP models used word-level tokenization: each unique word is a token. This creates two problems:\n\n1. Vocabulary explosion: Natural language has millions of word forms (especially in morphologically rich languages like Finnish or Turkish). A vocabulary of 100K+ words means a massive embedding matrix and many rare words with poor representations.\n2. Out-of-vocabulary (OOV): Any word not in the vocabulary becomes an unknown <UNK> token, losing all information.\n\nCharacter-level tokenization solves OOV but creates very long sequences (a 500-word paragraph becomes ~2500 characters), making attention O(n²) much more expensive.\n\nBPE was originally a data compression algorithm (Gage, 1994). Sennrich et al. (2016) adapted it for NLP as a principled middle ground: common words stay whole, rare words decompose into meaningful sub-parts, and the vocabulary stays small.",
+    "math_explanation": "=== BPE Algorithm ===\n\nInput: Training corpus $C$, desired vocabulary size $V$.\n\nInitialize: $\\text{Vocabulary} = \\{\\text{all unique bytes or characters in } C\\}$.\nRepresent each word as a sequence of characters + end-of-word symbol.\n\nRepeat until $|\\text{Vocabulary}| = V$:\n\n1. Count frequency of all adjacent symbol pairs in corpus:\n$\\text{freq}(a, b) =$ number of times $a$ is immediately followed by $b$\n\n2. Find most frequent pair:\n$$(a^*, b^*) = \\arg\\max_{(a,b)} \\text{freq}(a, b)$$\n\n3. Merge: replace every occurrence of '$a^*\\; b^*$' with new symbol '$a^*b^*$'\n\n4. Add '$a^*b^*$' to Vocabulary\n\n=== Example Trace ===\n\nCorpus word frequencies: {\"low\": 5, \"lower\": 2, \"newest\": 6, \"widest\": 3}\n\nInitial tokens: l, o, w, e, r, n, s, t, i, d, _\n\nIteration 1: Most frequent pair $= (e, s)$ with freq 9\nMerge → 'es'. Vocab: $\\{\\ldots, es\\}$\n\nIteration 2: Most frequent pair $= (es, t)$ with freq 9\nMerge → 'est'. Vocab: $\\{\\ldots, es, est\\}$\n\nIteration 3: Most frequent pair $= (l, o)$ with freq 7\nMerge → 'lo'. Vocab: $\\{\\ldots, es, est, lo\\}$\n\n... and so on until target vocab size.\n\n=== Tokenization at Inference ===\n\nGiven a new word, apply the learned merge rules in order of priority (most frequent first). This is a greedy left-to-right process.\n\nFor 'lowest':\n\n$$l, o, w, e, s, t \\to lo, w, e, s, t \\to lo, w, es, t \\to lo, w, est$$\n\nFinal tokens: $[\\text{lo},\\; \\text{w},\\; \\text{est}]$",
+    "figures": [
+      {
+        "type": "table",
+        "title": "BPE Merge Steps Example",
+        "caption": "Starting from characters, BPE iteratively merges the most frequent pair. After a few merges, common sub-words like 'est' emerge naturally.",
+        "headers": [
+          "Step",
+          "Most Frequent Pair",
+          "New Token",
+          "Vocabulary Size"
+        ],
+        "rows": [
+          [
+            "0",
+            "—",
+            "—",
+            "12 (characters)"
+          ],
+          [
+            "1",
+            "(e, s) freq=9",
+            "es",
+            "13"
+          ],
+          [
+            "2",
+            "(es, t) freq=9",
+            "est",
+            "14"
+          ],
+          [
+            "3",
+            "(l, o) freq=7",
+            "lo",
+            "15"
+          ],
+          [
+            "4",
+            "(lo, w) freq=7",
+            "low",
+            "16"
+          ],
+          [
+            "5",
+            "(n, e) freq=6",
+            "ne",
+            "17"
+          ],
+          [
+            "6",
+            "(ne, w) freq=6",
+            "new",
+            "18"
+          ]
+        ]
+      },
+      {
+        "type": "table",
+        "title": "Tokenization Methods Comparison",
+        "caption": "Sub-word methods like BPE provide the best tradeoff between vocabulary size, sequence length, and OOV handling.",
+        "headers": [
+          "Method",
+          "Vocab Size",
+          "OOV?",
+          "Sequence Length"
+        ],
+        "rows": [
+          [
+            "Word-level",
+            "100K+",
+            "Yes",
+            "Short"
+          ],
+          [
+            "Character-level",
+            "~256",
+            "No",
+            "Very long"
+          ],
+          [
+            "BPE (sub-word)",
+            "32K–100K",
+            "No",
+            "Moderate"
+          ],
+          [
+            "WordPiece",
+            "30K–100K",
+            "No",
+            "Moderate"
+          ],
+          [
+            "SentencePiece",
+            "Configurable",
+            "No",
+            "Moderate"
+          ]
+        ]
+      }
+    ],
+    "example": "The word 'unhappiness' might be tokenized as ['un', 'happi', 'ness'] depending on the model's vocabulary. GPT-4 uses cl100k_base with ~100K tokens. Claude uses a similar BPE tokenizer. You can try OpenAI's tiktoken library to see how any text gets split. Notably, the string '    ' (4 spaces) is a single token in GPT models, which is why code formatting is relatively cheap in token count.",
+    "value": "Solves the open-vocabulary problem: the model can handle any word, even ones it has never seen before, by decomposing them into known sub-word pieces. Keeps vocabulary size manageable (32K-100K vs. millions of possible words). Also provides a principled compression: common patterns use fewer tokens, which means the model's fixed context window can hold more information for typical text.",
+    "limitations": "Tokenization is language-biased: English text is usually more efficiently tokenized than Chinese, Arabic, or low-resource languages, meaning non-English inputs use more tokens (higher cost, shorter effective context). Tokenization errors can cause subtle model failures — for example, arithmetic is hard partly because numbers get tokenized inconsistently ('1234' might be one or two tokens depending on context). BPE is a greedy algorithm and does not guarantee an optimal segmentation.",
+    "interview_questions": [
+      "Why do LLMs use sub-word tokenization instead of word-level or character-level?",
+      "How does tokenization affect multilingual model performance and cost?",
+      "What is the difference between BPE, WordPiece, and SentencePiece?",
+      "Why might a model struggle with simple arithmetic, and how does tokenization contribute?"
+    ],
+    "sources": [
+      {
+        "title": "Sennrich et al. 2016 — BPE for Neural Machine Translation",
+        "url": "https://arxiv.org/abs/1508.07909"
+      },
+      {
+        "title": "Hugging Face — Tokenizer Summary",
+        "url": "https://huggingface.co/docs/transformers/tokenizer_summary"
+      },
+      {
+        "title": "Kudo & Richardson 2018 — SentencePiece",
+        "url": "https://arxiv.org/abs/1808.06226"
+      }
+    ],
+    "day_order": 3
+  },
+  {
+    "id": "pretraining-001",
+    "name_zh": "预训练",
+    "name_en": "Pre-training",
+    "category": "training-methods",
+    "difficulty": 2,
+    "one_liner": "让模型在海量文本上学习语言的通用规律",
+    "explanation": "Imagine learning a new language by reading millions of books before anyone asks you a single question. Pre-training works the same way: the model reads enormous amounts of text (often trillions of tokens from the internet, books, and code) and learns to predict the next word.\n\nThrough this deceptively simple objective — given the previous words, what comes next? — the model implicitly learns grammar, facts, reasoning patterns, common sense, and even some world knowledge. The result is a 'foundation model' that can be adapted for specific tasks with much less additional training.\n\nThere are two main pre-training paradigms:\n- Causal Language Modeling (CLM): Predict the next token, left to right. Used by GPT, LLaMA, Claude.\n- Masked Language Modeling (MLM): Mask random tokens and predict them. Used by BERT, RoBERTa.",
+    "motivation": "Before pre-training became dominant, NLP models were trained from scratch on each specific task (sentiment analysis, translation, etc.). This required large labeled datasets for each task, which are expensive to create.\n\nThe key insight (from word2vec in 2013, then ELMo in 2018, then GPT/BERT in 2018-2019) was that language has so much shared structure that a single model trained on unlabeled text can learn representations useful for many downstream tasks. Pre-training on massive unlabeled data (which is essentially free from the internet) and then fine-tuning on small labeled datasets became the dominant paradigm.\n\nScaling laws (Kaplan et al., 2020) later showed that model performance improves predictably with more parameters and more training data, motivating the race to ever-larger pre-trained models.",
+    "math_explanation": "=== Causal Language Modeling (Autoregressive) ===\n\nGiven a sequence of tokens $x = (x_1, x_2, \\ldots, x_T)$, the model learns the probability:\n\n$$P(x) = \\prod_{t=1}^{T} P(x_t \\mid x_1, \\ldots, x_{t-1})$$\n\nTraining objective — minimize negative log-likelihood:\n\n$$\\mathcal{L}_{\\text{CLM}} = -\\frac{1}{T} \\sum_{t=1}^{T} \\log P_\\theta(x_t \\mid x_{<t})$$\n\nwhere $\\theta$ are the model parameters. In practice, this is computed via teacher forcing: at each position, the model predicts the next token given all previous ground-truth tokens.\n\n=== Masked Language Modeling (BERT-style) ===\n\nRandomly mask ~15% of tokens. For each masked position $i$:\n\n$$\\mathcal{L}_{\\text{MLM}} = -\\sum_{i \\in \\text{masked}} \\log P_\\theta(x_i \\mid x_{\\backslash\\text{masked}})$$\n\nThe model sees all non-masked tokens (bidirectional context) and predicts the masked ones.\n\n=== Scaling Laws ===\n\nKaplan et al. (2020) found empirical power laws:\n\n$$L(N) \\approx \\left(\\frac{N_c}{N}\\right)^{\\!\\alpha_N} \\quad \\text{(loss vs. parameters)}$$\n\n$$L(D) \\approx \\left(\\frac{D_c}{D}\\right)^{\\!\\alpha_D} \\quad \\text{(loss vs. data tokens)}$$\n\n$$L(C) \\approx \\left(\\frac{C_c}{C}\\right)^{\\!\\alpha_C} \\quad \\text{(loss vs. compute)}$$\n\nwhere $\\alpha_N \\approx 0.076$, $\\alpha_D \\approx 0.095$. This means: $10\\times$ more parameters yields a predictable improvement, and there is an optimal ratio of parameters to training tokens for any given compute budget.\n\nChinchilla (Hoffmann et al., 2022) refined this: for compute-optimal training, parameters and tokens should scale roughly equally. A 70B model should see $\\sim 1.4$T tokens.",
+    "figures": [
+      {
+        "type": "flow",
+        "title": "Pre-training → Fine-tuning Pipeline",
+        "caption": "The dominant paradigm: pre-train once on massive unlabeled data, then adapt to specific tasks with smaller labeled datasets.",
+        "steps": [
+          {
+            "label": "Massive unlabeled corpus (web, books, code)"
+          },
+          {
+            "label": "Pre-training: next-token prediction (weeks on GPU cluster)"
+          },
+          {
+            "label": "Foundation model (general language understanding)"
+          },
+          {
+            "label": "Fine-tuning / RLHF on task-specific data"
+          },
+          {
+            "label": "Deployed model (chatbot, code assistant, etc.)"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "title": "Pre-training Paradigms Comparison",
+        "caption": "CLM and MLM differ in context direction and typical use cases.",
+        "headers": [
+          "Paradigm",
+          "Context",
+          "Objective",
+          "Models"
+        ],
+        "rows": [
+          [
+            "CLM (Causal)",
+            "Left-to-right only",
+            "Predict next token",
+            "GPT, LLaMA, Claude"
+          ],
+          [
+            "MLM (Masked)",
+            "Bidirectional",
+            "Predict masked tokens",
+            "BERT, RoBERTa"
+          ],
+          [
+            "Prefix LM",
+            "Bidir. prefix + causal",
+            "Predict continuation",
+            "T5, PaLM (partially)"
+          ]
+        ]
+      }
+    ],
+    "example": "LLaMA 3 was pre-trained on 15 trillion tokens of text data, taking thousands of GPUs several months and costing an estimated tens of millions of dollars. After pre-training, it can complete text, answer questions, and write code — even before any task-specific fine-tuning. GPT-3 showed that pre-training alone (without fine-tuning) enables 'in-context learning': the model can perform tasks just from examples given in the prompt.",
+    "value": "Creates a general-purpose language understanding that can be fine-tuned for countless downstream tasks with relatively little additional data. This 'train once, adapt many times' paradigm makes AI development much more efficient. It also enables emergent abilities: large enough pre-trained models spontaneously develop capabilities (like chain-of-thought reasoning) that were not explicitly trained.",
+    "limitations": "Extremely expensive (millions of dollars in compute for frontier models). The model inherits biases present in training data. Knowledge is frozen at the training cutoff date. Pre-training alone does not make a model helpful or safe — it just learns to produce likely text continuations, which can include toxic, biased, or incorrect content. The optimal balance between model size and data size is still an active research question.",
+    "interview_questions": [
+      "What is the difference between pre-training and fine-tuning?",
+      "Why is the next-token prediction objective sufficient to learn complex reasoning?",
+      "Explain the Chinchilla scaling law. How does it change training decisions?",
+      "Compare causal language modeling vs. masked language modeling. When would you use each?"
+    ],
+    "sources": [
+      {
+        "title": "Radford et al. 2018 — GPT: Improving Language Understanding by Generative Pre-Training",
+        "url": "https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf"
+      },
+      {
+        "title": "Kaplan et al. 2020 — Scaling Laws for Neural Language Models",
+        "url": "https://arxiv.org/abs/2001.08361"
+      },
+      {
+        "title": "Hoffmann et al. 2022 — Chinchilla (Training Compute-Optimal LLMs)",
+        "url": "https://arxiv.org/abs/2203.15556"
+      }
+    ],
+    "day_order": 4
+  },
+  {
+    "id": "rlhf-001",
+    "name_zh": "基于人类反馈的强化学习",
+    "name_en": "RLHF (Reinforcement Learning from Human Feedback)",
+    "category": "training-methods",
+    "difficulty": 3,
+    "one_liner": "用人类偏好教模型什么是「好回答」",
+    "explanation": "After pre-training, a model can generate fluent text but does not know what humans consider helpful, harmless, or honest. It might produce toxic content, make up facts, or ignore your question. RLHF fixes this in three stages:\n\n1. Supervised Fine-Tuning (SFT): Train on high-quality (prompt, response) pairs written by humans. This teaches the model the format of a helpful assistant.\n\n2. Reward Model Training: Show human annotators two model outputs for the same prompt and ask 'which is better?' Train a separate neural network (the reward model) to predict human preference scores.\n\n3. RL Optimization: Use the Proximal Policy Optimization (PPO) algorithm to adjust the language model so it produces outputs that score highly under the reward model, while staying close to the SFT model (to prevent reward hacking).",
+    "motivation": "Pre-trained language models are trained to predict likely text, not to be helpful. A model trained on the internet will happily generate spam, biased rants, or dangerous instructions if that is what statistically follows from the prompt.\n\nThe core problem: the training objective (next-token prediction) does not align with what humans actually want (helpful, safe, honest responses). This is the alignment problem.\n\nTraditional supervised fine-tuning (SFT) helps, but writing perfect demonstration responses for every possible query is impractical. Comparing two outputs ('A is better than B') is much cheaper and more natural for humans than writing ideal outputs from scratch. RLHF exploits this insight: learn a reward function from pairwise comparisons, then optimize the model against it.\n\nThe technique was developed at OpenAI (InstructGPT, 2022) and was the key breakthrough that turned GPT-3.5 into ChatGPT.",
+    "math_explanation": "=== Stage 1: Supervised Fine-Tuning (SFT) ===\n\nStandard language model loss on demonstration data $D_{\\text{sft}}$:\n\n$$\\mathcal{L}_{\\text{SFT}} = -\\mathbb{E}_{(x,y) \\sim D_{\\text{sft}}} \\left[\\log \\pi_{\\text{SFT}}(y \\mid x)\\right]$$\n\nwhere $x$ is a prompt and $y$ is a human-written response.\n\n=== Stage 2: Reward Model ===\n\nGiven prompt $x$ and two responses $(y_w, y_l)$ where $y_w$ is preferred:\n\n$$\\mathcal{L}_{\\text{RM}} = -\\mathbb{E}_{(x,\\, y_w,\\, y_l)} \\left[\\log \\sigma\\!\\left(r_\\phi(x, y_w) - r_\\phi(x, y_l)\\right)\\right]$$\n\nwhere $r_\\phi$ is the reward model (outputs a scalar score), $\\sigma$ is the sigmoid function. This is the Bradley-Terry model of pairwise preferences.\n\n=== Stage 3: PPO Optimization ===\n\nObjective — maximize reward while staying close to the SFT policy:\n\n$$J(\\theta) = \\mathbb{E}_{x \\sim D,\\; y \\sim \\pi_\\theta(\\cdot|x)} \\left[r_\\phi(x, y) - \\beta \\cdot \\text{KL}\\!\\left(\\pi_\\theta(\\cdot|x) \\,\\|\\, \\pi_{\\text{SFT}}(\\cdot|x)\\right)\\right]$$\n\nwhere:\n- $\\pi_\\theta$ = the policy (language model) being optimized\n- $\\pi_{\\text{SFT}}$ = the reference SFT model (frozen)\n- $\\beta$ = KL penalty coefficient (controls how far the model can drift)\n\n$$\\text{KL}(\\pi_\\theta \\| \\pi_{\\text{SFT}}) = \\sum_y \\pi_\\theta(y|x) \\log \\frac{\\pi_\\theta(y|x)}{\\pi_{\\text{SFT}}(y|x)}$$\n\nThe KL penalty is critical: without it, the model would exploit reward model blind spots (reward hacking), producing outputs that score high but are degenerate.\n\nPPO clips the policy ratio to $[1-\\varepsilon,\\; 1+\\varepsilon]$ for stable updates:\n\n$$\\mathcal{L}_{\\text{PPO}} = \\min\\!\\left(r_t \\cdot A_t,\\; \\text{clip}(r_t,\\, 1-\\varepsilon,\\, 1+\\varepsilon) \\cdot A_t\\right)$$\n\nwhere $r_t = \\dfrac{\\pi_\\theta(a_t|s_t)}{\\pi_{\\text{old}}(a_t|s_t)}$ and $A_t$ is the advantage estimate.",
+    "figures": [
+      {
+        "type": "image",
+        "title": "RLHF Pipeline — Fine-tuning with Reinforcement Learning",
+        "caption": "The complete RLHF loop: the policy generates text, the reward model scores it, and PPO updates the policy with a KL penalty against the reference model. (Hugging Face, Illustrating RLHF)",
+        "imageKey": "rlhf_pipeline",
+        "aspectRatio": 1.17
+      },
+      {
+        "type": "flow",
+        "title": "Three Stages of RLHF",
+        "caption": "The complete RLHF pipeline: SFT → Reward Model → PPO. (Ouyang et al., 2022 / InstructGPT)",
+        "steps": [
+          {
+            "label": "Stage 1: Supervised Fine-Tuning (SFT) on demonstrations"
+          },
+          {
+            "label": "Stage 2: Train reward model on human preference comparisons"
+          },
+          {
+            "label": "Stage 3: Optimize LLM with PPO against reward model + KL penalty"
+          },
+          {
+            "label": "Result: Aligned model (helpful, harmless, honest)"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "title": "RLHF vs. Alternatives",
+        "caption": "DPO simplifies RLHF by eliminating the explicit reward model, directly optimizing the policy from preference data.",
+        "headers": [
+          "Method",
+          "Reward Model?",
+          "RL?",
+          "Complexity",
+          "Key Paper"
+        ],
+        "rows": [
+          [
+            "RLHF (PPO)",
+            "Yes",
+            "Yes",
+            "High",
+            "Ouyang 2022"
+          ],
+          [
+            "DPO",
+            "No (implicit)",
+            "No",
+            "Medium",
+            "Rafailov 2023"
+          ],
+          [
+            "RLAIF",
+            "Yes (AI labels)",
+            "Yes",
+            "High",
+            "Bai 2022"
+          ],
+          [
+            "KTO",
+            "No",
+            "No",
+            "Low",
+            "Ethayarajh 2024"
+          ]
+        ]
+      }
+    ],
+    "example": "ChatGPT's leap from GPT-3 to a conversational assistant was largely due to RLHF. The base GPT-3 model would often give unhelpful or unsafe responses; after RLHF (the InstructGPT pipeline), it learned to be helpful, refuse harmful requests, and admit uncertainty. Anthropic uses a variant called RLAIF (RL from AI Feedback) for Claude, where AI-generated feedback partially replaces human labelers.",
+    "value": "Bridges the gap between 'can generate text' and 'generates text humans actually want'. Makes models safer, more helpful, and better at following instructions. It is the key technique that turned raw LLMs into usable consumer products. The reward model also acts as a learnable objective function, which is more flexible than any hand-designed loss.",
+    "limitations": "Expensive: requires hiring human annotators and running PPO training (which is notoriously unstable). Reward hacking: the model may find ways to get high scores without truly being helpful (e.g., being verbosely confident). Human preferences are subjective and inconsistent across annotators. The reward model can have blind spots that the LLM exploits. Mode collapse: the model may lose diversity, always generating similar-sounding 'safe' responses.",
+    "interview_questions": [
+      "Walk me through the three stages of RLHF and the loss function at each stage.",
+      "What is reward hacking, and how does the KL penalty help mitigate it?",
+      "Compare RLHF and DPO. What does DPO eliminate, and what are the tradeoffs?",
+      "Why is RLHF needed on top of supervised fine-tuning? What does SFT alone miss?"
+    ],
+    "sources": [
+      {
+        "title": "Ouyang et al. 2022 — InstructGPT (RLHF at OpenAI)",
+        "url": "https://arxiv.org/abs/2203.02155"
+      },
+      {
+        "title": "Rafailov et al. 2023 — DPO: Direct Preference Optimization",
+        "url": "https://arxiv.org/abs/2305.18290"
+      },
+      {
+        "title": "Hugging Face — Illustrating RLHF",
+        "url": "https://huggingface.co/blog/rlhf"
+      }
+    ],
+    "day_order": 5
+  },
+  {
+    "id": "quantization-001",
+    "name_zh": "量化",
+    "name_en": "Quantization",
+    "category": "inference-deployment",
+    "difficulty": 2,
+    "one_liner": "把模型参数从高精度压缩到低精度，用更少内存跑推理",
+    "explanation": "Imagine storing a photo: a RAW file is huge but perfectly detailed, while a JPEG is much smaller with barely noticeable quality loss. Quantization does the same for model weights.\n\nInstead of storing each parameter as a 32-bit or 16-bit floating point number (which can represent very precise values), you compress it to 8-bit or even 4-bit integers. The model becomes 2-8× smaller and faster, with only a small accuracy trade-off.\n\nThere are two main approaches:\n- Post-Training Quantization (PTQ): Quantize an already-trained model. Quick but may lose some accuracy.\n- Quantization-Aware Training (QAT): Simulate quantization during training so the model learns to be robust to reduced precision. Better accuracy but requires retraining.",
+    "motivation": "Large language models have a serious deployment problem: a 70B-parameter model in fp16 needs ~140GB of memory, requiring multiple expensive A100 GPUs. This makes inference costly and inaccessible.\n\nThe key observation: neural network weights are highly redundant. Most weights cluster around zero with roughly Gaussian distribution, and the model's behavior is more sensitive to a few outlier weights than to the precise values of the majority. This means you can represent most weights with far fewer bits.\n\nQuantization was well-established in computer vision (mobile CNNs) but required new techniques for LLMs because of 'emergent outliers' — a small fraction of activation channels have much larger magnitudes than others, making naive quantization fail. Papers like LLM.int8() and GPTQ solved this with mixed-precision and calibration-based approaches.",
+    "math_explanation": "=== Uniform Quantization ===\n\nMap a floating-point value $x$ to a $b$-bit integer:\n\n$$x_q = \\text{round}\\!\\left(\\frac{x - z}{s}\\right)$$\n\n$$x_{\\text{dequant}} = x_q \\cdot s + z$$\n\nwhere:\n- $s = \\text{scale} = \\dfrac{x_{\\max} - x_{\\min}}{2^b - 1}$\n- $z = \\text{zero point} = \\text{round}(-x_{\\min}/s)$\n- $b$ = bit width (e.g., 8 for INT8, 4 for INT4)\n\nQuantization error: $|x - x_{\\text{dequant}}| \\leq s/2$\n\n=== Per-Channel vs. Per-Tensor ===\n\nPer-tensor: one $(s, z)$ pair for entire weight matrix.\nPer-channel: one $(s, z)$ pair per output channel (row). More accurate because different channels have different ranges.\n\n=== LLM.int8() (Dettmers et al., 2022) ===\n\nKey insight: $\\sim$0.1% of hidden state dimensions are 'emergent outliers' with magnitudes 6–60$\\times$ larger than the rest.\n\nSolution — mixed-precision decomposition for $Y = X W$:\n\n1. Identify outlier dimensions ($|x_i| > \\text{threshold}$)\n2. Split:\n\n$$Y = X_{\\text{normal}} W_{\\text{normal}}\\;(\\text{INT8}) + X_{\\text{outlier}} W_{\\text{outlier}}\\;(\\text{FP16})$$\n\nThis preserves quality while quantizing 99.9% of computations to INT8.\n\n=== GPTQ (Frantar et al., 2023) ===\n\nCalibration-based PTQ using second-order information. For each column $j$ of weight matrix $W$:\n\n1. Quantize: $w_q^{\\,j} = \\text{round}(w^j / s_j) \\cdot s_j$\n2. Compute error: $\\delta_j = w^j - w_q^{\\,j}$\n3. Compensate remaining columns:\n\n$$W_{:,\\; j+1:} \\;\\leftarrow\\; W_{:,\\; j+1:} - \\delta_j \\cdot \\frac{[H^{-1}]_{j,\\; j+1:}}{[H^{-1}]_{jj}}$$\n\nwhere $H = 2 X^\\top X$ is the Hessian of the layer-wise reconstruction loss. This distributes each column's quantization error across the remaining unquantized columns.\n\n=== Memory Savings ===\n\n| Format | Bytes/param | 70B Model |\n|--------|------------|-----------|\n| FP32 | 4 | 280 GB |\n| FP16 | 2 | 140 GB |\n| INT8 | 1 | 70 GB |\n| INT4 | 0.5 | 35 GB |",
+    "figures": [
+      {
+        "type": "table",
+        "title": "Precision Formats and Memory Requirements",
+        "caption": "Quantization from FP16 to INT4 achieves 4× compression with typically <1% accuracy loss on benchmarks.",
+        "headers": [
+          "Format",
+          "Bits",
+          "Range",
+          "70B Model Size"
+        ],
+        "rows": [
+          [
+            "FP32",
+            "32",
+            "±3.4 × 10³⁸",
+            "280 GB"
+          ],
+          [
+            "FP16 / BF16",
+            "16",
+            "±65504 / ±3.4 × 10³⁸",
+            "140 GB"
+          ],
+          [
+            "INT8",
+            "8",
+            "[-128, 127]",
+            "70 GB"
+          ],
+          [
+            "INT4 (NF4)",
+            "4",
+            "16 discrete levels",
+            "35 GB"
+          ],
+          [
+            "INT2 (research)",
+            "2",
+            "4 discrete levels",
+            "17.5 GB"
+          ]
+        ]
+      },
+      {
+        "type": "flow",
+        "title": "GPTQ Quantization Pipeline",
+        "caption": "GPTQ quantizes one column at a time, distributing each column's error to the remaining columns using Hessian information. (Frantar et al., 2023)",
+        "steps": [
+          {
+            "label": "Collect calibration data (small sample of real inputs)"
+          },
+          {
+            "label": "Compute Hessian H = 2 Xᵀ X for each layer"
+          },
+          {
+            "label": "For each column: quantize → compute error → compensate remaining columns"
+          },
+          {
+            "label": "Output: quantized weight matrix with minimized reconstruction error"
+          }
+        ]
+      }
+    ],
+    "example": "Meta's LLaMA 2 70B model needs ~140GB in fp16, which requires multiple expensive GPUs. With 4-bit quantization via GPTQ or AWQ, it fits in ~35GB and can run on a single consumer GPU (RTX 4090 with 24GB + CPU offloading) or a MacBook Pro with 64GB RAM using llama.cpp with GGUF format. The quality loss is typically less than 1% on standard benchmarks.",
+    "value": "Makes large models accessible: you can run a 70B-parameter model on consumer hardware. Reduces inference cost in production (fewer GPUs, lower electricity, lower latency). Enables on-device AI (phones, edge devices). Critical for real-world deployment where cost and latency matter more than the last 0.5% of benchmark accuracy.",
+    "limitations": "Some quality degradation, especially at very low bit widths (2-3 bit). Not all model architectures quantize equally well — models with more outlier activations are harder. Quantization-aware training (QAT) helps but requires full retraining. Extreme quantization can amplify biases or cause unpredictable failures on edge cases. INT4 quantization has minimal impact on English benchmarks but may degrade performance more on low-resource languages or specialized tasks.",
+    "interview_questions": [
+      "What is the difference between post-training quantization and quantization-aware training?",
+      "When would you choose FP16 over INT8 quantization for deployment?",
+      "Explain why LLM quantization is harder than CNN quantization. What are 'emergent outliers'?",
+      "How does GPTQ use Hessian information to improve quantization quality?"
+    ],
+    "sources": [
+      {
+        "title": "Dettmers et al. 2022 — LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale",
+        "url": "https://arxiv.org/abs/2208.07339"
+      },
+      {
+        "title": "Frantar et al. 2023 — GPTQ: Accurate Post-Training Quantization for Generative Pre-Trained Transformers",
+        "url": "https://arxiv.org/abs/2210.17323"
+      },
+      {
+        "title": "Lin et al. 2024 — AWQ: Activation-aware Weight Quantization",
+        "url": "https://arxiv.org/abs/2306.00978"
+      }
+    ],
+    "day_order": 6
+  },
+  {
+    "id": "rag-001",
+    "name_zh": "检索增强生成",
+    "name_en": "Retrieval-Augmented Generation (RAG)",
+    "category": "rag",
+    "difficulty": 2,
+    "one_liner": "让大模型翻查资料后再回答，减少幻觉",
+    "explanation": "Imagine you are taking an open-book exam: instead of relying purely on memory, you look up relevant passages in your textbook before writing your answer. RAG works the same way.\n\nWhen a user asks a question, the system:\n1. Encodes the query into a vector using an embedding model.\n2. Searches a knowledge base (using vector similarity or hybrid search) to find the most relevant document chunks.\n3. Concatenates those chunks into the LLM's prompt as context.\n4. The LLM generates its answer grounded in the retrieved information.\n\nThis separates the 'knowledge storage' (in the retrieval index) from the 'reasoning engine' (the LLM), making the system modular and updatable.",
+    "motivation": "LLMs have two fundamental knowledge problems:\n\n1. Knowledge staleness: The model's knowledge is frozen at the training cutoff date. It cannot know about events or documents created after training.\n2. Hallucination: When asked about something it does not know, the model will confidently make things up rather than saying 'I don't know.'\n\nFine-tuning on new data is expensive, slow, and can cause catastrophic forgetting of other knowledge. RAG provides a much cheaper alternative: keep the model frozen and update the external knowledge base. This is analogous to giving a human a reference library versus making them memorize everything.\n\nThe original RAG paper (Lewis et al., 2020) showed that combining a pre-trained retriever (DPR) with a pre-trained generator (BART) outperformed pure parametric models on knowledge-intensive tasks, even with much less training.",
+    "math_explanation": "=== Dense Retrieval (Bi-Encoder) ===\n\nEncode query $q$ and document $d$ into vectors using learned encoders:\n\n$$e_q = \\text{Encoder}_Q(q) \\in \\mathbb{R}^d, \\quad e_d = \\text{Encoder}_D(d) \\in \\mathbb{R}^d$$\n\nRelevance score: $\\text{sim}(q, d) = e_q \\cdot e_d$ (dot product).\n\nAt index time: encode all documents, build an approximate nearest neighbor (ANN) index (e.g., FAISS with HNSW or IVF).\nAt query time: encode query, retrieve top-$k$ documents by similarity.\n\n=== RAG Generation ===\n\nGiven query $x$ and retrieved documents $\\{z_1, \\ldots, z_k\\}$:\n\nRAG-Sequence (one document generates full answer):\n\n$$P(y|x) \\approx \\sum_{i=1}^{k} P(z_i|x) \\cdot P(y|x, z_i)$$\n\nRAG-Token (mix documents at each token):\n\n$$P(y_t|x, y_{<t}) \\approx \\sum_{i=1}^{k} P(z_i|x) \\cdot P(y_t|x, z_i, y_{<t})$$\n\nIn practice, most systems use the simpler approach: concatenate top-$k$ chunks into the prompt and generate.\n\n=== Embedding Similarity ===\n\nCosine similarity is common:\n\n$$\\cos(e_q, e_d) = \\frac{e_q \\cdot e_d}{\\|e_q\\| \\cdot \\|e_d\\|}$$\n\nMaximum Inner Product Search (MIPS) is equivalent when vectors are normalized.\n\n=== Chunking ===\n\nDocuments must be split into chunks that fit the embedding model's context window (typically 512 tokens). Common strategies:\n\n- Fixed-size chunks with overlap\n- Sentence-boundary splitting\n- Recursive splitting (by section → paragraph → sentence)\n\nChunk size tradeoff: larger chunks have more context but less precise retrieval.",
+    "figures": [
+      {
+        "type": "image",
+        "title": "RAG Architecture",
+        "caption": "The RAG pipeline: user query is embedded, similar documents are retrieved from a vector store, and the LLM generates an answer grounded in the retrieved context. (AWS SageMaker Documentation)",
+        "imageKey": "rag_pipeline",
+        "aspectRatio": 1.69
+      },
+      {
+        "type": "flow",
+        "title": "RAG Pipeline: Retrieve then Generate",
+        "caption": "The core RAG flow: embed the query, retrieve relevant chunks from the vector store, inject them into the prompt, and generate a grounded answer.",
+        "steps": [
+          {
+            "label": "User query → embedding model → query vector"
+          },
+          {
+            "label": "Vector search: find top-k similar document chunks"
+          },
+          {
+            "label": "Build prompt: [system] + [retrieved chunks] + [query]"
+          },
+          {
+            "label": "LLM generates answer grounded in retrieved context"
+          },
+          {
+            "label": "Return answer with source citations"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "title": "RAG vs. Fine-Tuning vs. Long Context",
+        "caption": "Different approaches to giving LLMs access to external knowledge. RAG is the most cost-effective for dynamic knowledge.",
+        "headers": [
+          "Approach",
+          "Knowledge Update",
+          "Cost",
+          "Accuracy Control"
+        ],
+        "rows": [
+          [
+            "RAG",
+            "Minutes (update index)",
+            "Low",
+            "High (explicit sources)"
+          ],
+          [
+            "Fine-tuning",
+            "Hours-days (retrain)",
+            "Medium-High",
+            "Low (implicit)"
+          ],
+          [
+            "Long Context",
+            "Per-request (paste in)",
+            "High (tokens)",
+            "Medium"
+          ],
+          [
+            "RAG + Fine-tuning",
+            "Minutes + retrain",
+            "High",
+            "Highest"
+          ]
+        ]
+      }
+    ],
+    "example": "When you ask a company's internal chatbot 'What is our parental leave policy?', a RAG system retrieves the relevant HR document from the company's knowledge base, includes it in the prompt, and the LLM generates an answer citing the specific policy — rather than hallucinating a generic answer. Perplexity AI is a consumer example: it retrieves web pages in real-time and generates cited answers.",
+    "value": "Solves knowledge staleness (the model can access up-to-date information) and reduces hallucination (answers are grounded in real documents). Much cheaper than fine-tuning: you update the knowledge base instead of retraining the model. Provides citations for verifiability. Keeps proprietary data out of the model weights (data stays in the vector store, not baked into parameters).",
+    "limitations": "Retrieval quality is the bottleneck — if the search returns irrelevant documents, the answer will be wrong ('garbage in, garbage out'). Chunking strategy matters: too large chunks lose retrieval precision, too small chunks lose context. Adds latency from the retrieval step (typically 50-200ms). The model can still hallucinate even with good context, especially if the context is long or contradictory. Evaluating RAG systems is complex: you must evaluate retrieval quality and generation quality separately.",
+    "interview_questions": [
+      "When would you choose RAG over fine-tuning, and vice versa?",
+      "How would you evaluate and improve retrieval quality in a RAG pipeline?",
+      "Explain the tradeoffs in chunk size for document splitting.",
+      "What is the difference between dense retrieval, sparse retrieval (BM25), and hybrid search?"
+    ],
+    "sources": [
+      {
+        "title": "Lewis et al. 2020 — Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+        "url": "https://arxiv.org/abs/2005.11401"
+      },
+      {
+        "title": "Karpukhin et al. 2020 — Dense Passage Retrieval (DPR)",
+        "url": "https://arxiv.org/abs/2004.04906"
+      },
+      {
+        "title": "Gao et al. 2024 — Retrieval-Augmented Generation for Large Language Models: A Survey",
+        "url": "https://arxiv.org/abs/2312.10997"
+      }
+    ],
+    "day_order": 7
+  },
+  {
+    "id": "react-agent-001",
+    "name_zh": "ReAct 智能体模式",
+    "name_en": "ReAct Agent Pattern",
+    "category": "agent-architectures",
+    "difficulty": 3,
+    "one_liner": "让模型交替「思考」和「行动」来完成复杂任务",
+    "explanation": "When you solve a complex problem, you do not just think — you think, take an action (like searching the web), observe the result, think again, take another action, and repeat until done.\n\nReAct (Reasoning + Acting) gives LLMs this same loop:\n1. Thought: The model reasons about what to do next ('I need to find which country has the Eiffel Tower').\n2. Action: The model calls a tool (search engine, calculator, database, API).\n3. Observation: The system returns the tool's result ('Paris, France').\n4. Repeat until the model has enough information to give a final answer.\n\nThis interleaving of reasoning and action is what makes an LLM into an 'agent' — it can plan, use tools, and adapt based on intermediate results.",
+    "motivation": "Pure LLMs have two fundamental limitations:\n\n1. Knowledge boundary: They cannot access real-time information, private databases, or perform calculations reliably.\n2. Single-pass reasoning: Standard prompting generates an answer in one shot, which fails for multi-step problems requiring intermediate lookups or computations.\n\nBefore ReAct, there were two separate research threads:\n- Chain-of-Thought (CoT): Let the model 'think step by step' internally, improving reasoning but still limited to knowledge in its parameters.\n- Action-only agents: Let the model call tools, but without explicit reasoning traces, leading to poor planning and error recovery.\n\nReAct unified these by interleaving reasoning traces with actions. The key insight from Yao et al. (2023): when the model can write its reasoning before each action, it makes better decisions about which tool to use and how to interpret results. The reasoning trace also makes the agent's behavior interpretable and debuggable.",
+    "math_explanation": "=== ReAct Formulation ===\n\nAn agent operates in a loop with state $s_t$ at each step $t$:\n\nFor $t = 1, 2, \\ldots, T$:\n\n$$\\text{thought}_t = \\text{LLM}(\\text{prompt},\\; \\text{history}_{<t})$$\n\n$$\\text{action}_t = \\text{LLM}(\\text{prompt},\\; \\text{history}_{<t},\\; \\text{thought}_t)$$\n\n$$\\text{obs}_t = \\text{Environment}(\\text{action}_t)$$\n\n$$\\text{history}_t = \\text{history}_{t-1} + (\\text{thought}_t,\\; \\text{action}_t,\\; \\text{obs}_t)$$\n\nTermination: when $\\text{action}_t = \\text{Finish}[\\text{answer}]$.\n\n=== Comparison with CoT and Act-only ===\n\nCoT (reasoning only):\n$$\\text{thought}_1 \\to \\text{thought}_2 \\to \\cdots \\to \\text{answer}$$\nNo external information, limited by parametric knowledge.\n\nAct-only:\n$$\\text{action}_1 \\to \\text{obs}_1 \\to \\text{action}_2 \\to \\text{obs}_2 \\to \\cdots \\to \\text{answer}$$\nNo explicit reasoning, leads to suboptimal tool use.\n\nReAct:\n$$\\text{thought}_1 \\to \\text{action}_1 \\to \\text{obs}_1 \\to \\text{thought}_2 \\to \\text{action}_2 \\to \\text{obs}_2 \\to \\cdots$$\nBest of both: grounded reasoning + external information.\n\n=== Cost Analysis ===\n\nTokens per step $\\approx |\\text{prompt}| + |\\text{history}_{<t}| + |\\text{thought}_t| + |\\text{action}_t|$\n\nContext grows linearly with steps. For $k$ steps:\n\n$$\\text{Total tokens} \\approx k \\cdot |\\text{prompt}| + \\frac{k^2 \\cdot \\overline{\\text{step\\_len}}}{2}$$\n\nThis quadratic growth in history is a practical limitation: deep multi-step reasoning burns through the context window quickly.\n\n=== Tool Specification ===\n\nTools are defined as functions with typed schemas:\n\n$$\\text{Tool} = (\\text{name},\\; \\text{description},\\; \\text{parameters}: \\text{JSONSchema})$$\n\nThe LLM selects a tool and provides arguments. Modern implementations (Claude, GPT-4) use structured tool_use formats rather than free-text action parsing.",
+    "figures": [
+      {
+        "type": "flow",
+        "title": "ReAct Agent Loop",
+        "caption": "The core Thought → Action → Observation loop. The agent iterates until it has enough information to answer. (Yao et al., 2023)",
+        "steps": [
+          {
+            "label": "User query: 'What is the GDP per capita of the country where CERN is located?'"
+          },
+          {
+            "label": "Thought: 'I need to find which country CERN is in.'"
+          },
+          {
+            "label": "Action: search('CERN location')"
+          },
+          {
+            "label": "Observation: 'CERN is in Geneva, Switzerland'"
+          },
+          {
+            "label": "Thought: 'Now I need Switzerland's GDP per capita'"
+          },
+          {
+            "label": "Action: search('Switzerland GDP per capita 2024')"
+          },
+          {
+            "label": "Observation: '$105,669 (nominal, 2024)'"
+          },
+          {
+            "label": "Final Answer: 'Switzerland, approximately $105,669'"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "title": "Agent Paradigms Comparison",
+        "caption": "ReAct combines the strengths of reasoning (CoT) and acting (tool use) while maintaining interpretability.",
+        "headers": [
+          "Paradigm",
+          "Reasoning?",
+          "Tool Use?",
+          "Interpretable?",
+          "Key Limitation"
+        ],
+        "rows": [
+          [
+            "Standard Prompting",
+            "No",
+            "No",
+            "N/A",
+            "Single-pass, no tools"
+          ],
+          [
+            "Chain-of-Thought",
+            "Yes",
+            "No",
+            "Yes",
+            "No external info"
+          ],
+          [
+            "Act-only Agent",
+            "No",
+            "Yes",
+            "Low",
+            "Poor planning"
+          ],
+          [
+            "ReAct",
+            "Yes",
+            "Yes",
+            "Yes",
+            "Token cost, latency"
+          ],
+          [
+            "Reflexion",
+            "Yes + self-critique",
+            "Yes",
+            "Yes",
+            "Even higher cost"
+          ]
+        ]
+      }
+    ],
+    "example": "Ask an agent 'What is the population of the country where the Eiffel Tower is located?' A ReAct agent would: Think ('I need to find which country has the Eiffel Tower') → Action (search 'Eiffel Tower location') → Observe ('Paris, France') → Think ('Now I need France's population') → Action (search 'France population') → Observe ('68 million') → Answer. Claude's tool use and GPT-4's function calling both implement variants of this pattern in production.",
+    "value": "Enables LLMs to solve problems beyond their training data by using tools. Makes the reasoning process transparent and debuggable (you can read each Thought step to understand why the agent took an action). More reliable than asking the model to answer directly for fact-dependent or multi-step questions. The pattern generalizes: agents can use any tool (code execution, database queries, web browsing, APIs).",
+    "limitations": "Each thought-action-observe cycle costs tokens and adds latency (typically 1-5 seconds per step). The model might get stuck in loops or take unnecessary actions. Tool errors propagate into reasoning and can cascade. More complex to implement, monitor, and debug than a simple prompt-response system. The context window fills up quickly for deep multi-step tasks. Current agents are still unreliable for long task horizons (>10 steps).",
+    "interview_questions": [
+      "How does ReAct differ from Chain-of-Thought prompting?",
+      "What types of tasks benefit most from an agentic approach vs. a single LLM call?",
+      "How would you handle agent failures (tool errors, loops, hallucinated actions)?",
+      "Explain the token cost tradeoff of multi-step agent reasoning."
+    ],
+    "sources": [
+      {
+        "title": "Yao et al. 2023 — ReAct: Synergizing Reasoning and Acting in Language Models",
+        "url": "https://arxiv.org/abs/2210.03629"
+      },
+      {
+        "title": "Anthropic — Tool Use Documentation",
+        "url": "https://docs.anthropic.com/en/docs/build-with-claude/tool-use"
+      },
+      {
+        "title": "Shinn et al. 2023 — Reflexion: Language Agents with Verbal Reinforcement Learning",
+        "url": "https://arxiv.org/abs/2303.11366"
+      }
+    ],
+    "day_order": 8
+  }
+]
